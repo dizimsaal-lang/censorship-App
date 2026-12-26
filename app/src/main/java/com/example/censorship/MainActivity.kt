@@ -4,647 +4,574 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.content.SharedPreferences
+import android.graphics.Color as AndroidColor
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
-
-// --- PEBBLE SAGE DESIGN TOKENS ---
-val PebbleForest = Color(0xFF0A6C57)
-val PebbleMint = Color(0xFFE6F5F0)
-val PebblePeach = Color(0xFFFFF1DB)
-val PebbleLilac = Color(0xFFF3E8FF)
-val PebbleBg = Color(0xFFFAFCFA)
-val PebbleCard = Color(0xFFFFFFFF)
-val PebbleText = Color(0xFF132E27)
-val PebbleMuted = Color(0xFF5F7D74)
-val PebbleBorder = Color(0xFFE5EEEB)
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.censorship.ui.*
+import com.example.censorship.ui.theme.CensorshipTheme
+import com.example.censorship.ui.theme.PebbleBg
 
 class MainActivity : ComponentActivity() {
+
+    private var deepLinkScreen by mutableStateOf<String?>(null)
+    private var deepLinkInterceptTarget by mutableStateOf<String?>(null)
+    private var deepLinkIsLiveIntercept by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                AndroidColor.TRANSPARENT,
+                AndroidColor.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                AndroidColor.WHITE,
+                AndroidColor.WHITE
+            )
+        )
+        consumeIntent(intent)
+
         setContent {
-            MaterialTheme {
+            CensorshipTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = PebbleBg) {
-                    val context = LocalContext.current
-                    val settingsManager = remember { SettingsManager(context) }
-
-                    var currentScreen by remember { mutableStateOf("SHIELD") }
-                    var hasCompletedOnboarding by remember { mutableStateOf(settingsManager.pinCode != null || settingsManager.getBadWords().isNotEmpty()) }
-
-                    Crossfade(targetState = if (!hasCompletedOnboarding) "ONBOARDING" else currentScreen) { screen ->
-                        when (screen) {
-                            "ONBOARDING" -> PebbleOnboardingScreen { hasCompletedOnboarding = true }
-                            "SHIELD" -> PebbleShieldDashboard(settingsManager, onNavigate = { currentScreen = it })
-                            "BLACKLIST" -> PebbleBlacklistScreen(settingsManager, onNavigate = { currentScreen = it })
-                            "INTERCEPT" -> PebbleInterceptScreen(onBack = { currentScreen = "SHIELD" })
-                            "PARENT" -> PebbleParentScreen(settingsManager, onNavigate = { currentScreen = it })
+                    PebbleAppRoot(
+                        externalScreenRequest = deepLinkScreen,
+                        externalInterceptTarget = deepLinkInterceptTarget,
+                        externalIsLiveIntercept = deepLinkIsLiveIntercept,
+                        onClearExternalRequest = {
+                            deepLinkScreen = null
+                            deepLinkIsLiveIntercept = false
+                        },
+                        onGoDeviceHome = {
+                            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                                addCategory(Intent.CATEGORY_HOME)
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                            startActivity(homeIntent)
+                            finish()
                         }
-                    }
+                    )
                 }
             }
         }
     }
-}
 
-// ==========================================
-// 1. ONBOARDING & SETUP SCREEN
-// ==========================================
-@Composable
-fun PebbleOnboardingScreen(onFinish: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        // Logo Header
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(top = 12.dp)
-        ) {
-            Icon(Icons.Default.Star, contentDescription = "Pebble", tint = PebbleForest, modifier = Modifier.size(28.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("pebble", fontSize = 28.sp, fontWeight = FontWeight.Black, color = PebbleForest)
-            Spacer(modifier = Modifier.width(8.dp))
-            Surface(color = PebbleMint, shape = RoundedCornerShape(100)) {
-                Text("CENSOR AI", modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = PebbleForest)
-            }
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeIntent(intent)
+    }
 
-        // Mascot Card (Figma Style)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .height(230.dp)
-                .background(PebbleMint, RoundedCornerShape(36.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.pebble_mascot),
-                contentDescription = "Pebble Mascot",
-                modifier = Modifier.size(160.dp)
-            )
-        }
-
-        // Value Proposition
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Gentle Censorship.\nReal-Time Protection.", fontSize = 28.sp, fontWeight = FontWeight.Black, color = PebbleText, textAlign = TextAlign.Center, lineHeight = 34.sp)
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                "Pebble automatically blurs bad words, bleeps spoken profanity, and pixelates sensitive photos across all your apps.",
-                fontSize = 14.sp, color = PebbleMuted, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp)
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 3 Censorship Pillars
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Lock, contentDescription = null, tint = PebbleForest, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Text Blur", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PebbleForest)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color(0xFF7C3AED), modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Audio Bleep", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF7C3AED))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Face, contentDescription = null, tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Image Shield", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB45309))
-                }
-            }
-        }
-
-        // Bottom CTA
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Surface(color = PebbleMint, shape = RoundedCornerShape(100), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(Icons.Default.Lock, contentDescription = null, tint = PebbleForest, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("100% On-Device AI. Zero data leaves your phone.", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PebbleForest)
-                }
-            }
-
-            Button(
-                onClick = onFinish,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PebbleForest),
-                shape = RoundedCornerShape(100)
-            ) {
-                Text("Enable Pebble Protection", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(Icons.Default.ArrowForward, contentDescription = null)
-            }
-            Spacer(modifier = Modifier.height(12.dp))
+    private fun consumeIntent(intent: Intent?) {
+        val requested = intent?.getStringExtra(CensorAccessibilityService.EXTRA_OPEN_SCREEN)
+        if (requested == "INTERCEPT") {
+            deepLinkScreen = "INTERCEPT"
+            deepLinkInterceptTarget = intent.getStringExtra(CensorAccessibilityService.EXTRA_INTERCEPT_TARGET)
+            deepLinkIsLiveIntercept = true
         }
     }
 }
 
-// ==========================================
-// 2. LIVE SHIELD DASHBOARD
-// ==========================================
 @Composable
-fun PebbleShieldDashboard(settingsManager: SettingsManager, onNavigate: (String) -> Unit) {
+private fun PebbleAppRoot(
+    externalScreenRequest: String?,
+    externalInterceptTarget: String?,
+    externalIsLiveIntercept: Boolean,
+    onClearExternalRequest: () -> Unit,
+    onGoDeviceHome: () -> Unit
+) {
     val context = LocalContext.current
-    var isShieldActive by remember { mutableStateOf(true) }
-    var isVisualOn by remember { mutableStateOf(settingsManager.isVisualCensorOn) }
-    var isAudioOn by remember { mutableStateOf(settingsManager.isAudioBleeperOn) }
-    var isImageOn by remember { mutableStateOf(settingsManager.isImageCensorOn) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val settingsManager = remember { SettingsManager(context) }
 
-    val mediaProjectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    fun snapshotSettings(): PebbleUiSnapshot = PebbleUiSnapshot(
+        profileName = settingsManager.profileName,
+        isShieldEnabled = settingsManager.isShieldEnabled,
+        isVisualCensorOn = settingsManager.isVisualCensorOn,
+        isAudioBleeperOn = settingsManager.isAudioBleeperOn,
+        isImageCensorOn = settingsManager.isImageCensorOn,
+        isInterceptOn = settingsManager.isInterceptOn,
+        censorStyle = settingsManager.censorStyle,
+        badWords = settingsManager.getBadWords().toList(),
+        wordsToday = settingsManager.wordsCensoredToday,
+        bleepsToday = settingsManager.audioBleepsToday,
+        imagesToday = settingsManager.imagesBlockedToday,
+        interceptsToday = settingsManager.interceptsToday,
+        isPinConfigured = settingsManager.isPinConfigured(),
+        isBatteryUnrestricted = settingsManager.isIgnoringBatteryOptimizations()
+    )
+
+    fun snapshotPermissions(): PermissionSnapshot = PermissionSnapshot(
+        overlayGranted = settingsManager.canDrawOverlays(),
+        accessibilityGranted = settingsManager.isAccessibilityServiceEnabled(),
+        audioGranted = settingsManager.hasRecordAudioPermission(),
+        notificationsGranted = settingsManager.hasNotificationPermission()
+    )
+
+    var uiSnapshot by remember { mutableStateOf(snapshotSettings()) }
+    var permissionSnapshot by remember { mutableStateOf(snapshotPermissions()) }
+    var hasCompletedOnboarding by remember { mutableStateOf(settingsManager.hasCompletedOnboarding) }
+    var currentScreen by remember { mutableStateOf("SHIELD") }
+    var isSessionUnlocked by remember { mutableStateOf(!settingsManager.isPinConfigured()) }
+
+    var showPermissionModal by remember { mutableStateOf(false) }
+    var showTestSandboxModal by remember { mutableStateOf(false) }
+    var pendingPinAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var activePinDialogMode by remember { mutableStateOf<PinDialogMode?>(null) }
+    var activePinSubtitle by remember { mutableStateOf<String?>(null) }
+
+    val isAccessibilityLive by ProtectionState.isAccessibilityRunning.collectAsState()
+    val isScreenCaptureLive by ProtectionState.isScreenCaptureRunning.collectAsState()
+    val audioModelStatus by ProtectionState.audioModelStatus.collectAsState()
+
+    // Live preference sync (including background stat updates)
+    DisposableEffect(settingsManager) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            uiSnapshot = snapshotSettings()
+            if (!settingsManager.isPinConfigured()) {
+                isSessionUnlocked = true
+            }
+        }
+        settingsManager.registerListener(listener)
+        onDispose { settingsManager.unregisterListener(listener) }
+    }
+
+    // Refresh permission statuses automatically whenever returning from Android Settings
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionSnapshot = snapshotPermissions()
+                uiSnapshot = snapshotSettings()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Handle deep-link intercepts triggered by CensorAccessibilityService
+    LaunchedEffect(externalScreenRequest) {
+        if (externalScreenRequest == "INTERCEPT") {
+            currentScreen = "INTERCEPT"
+        }
+    }
+
+    val mediaProjectionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             val serviceIntent = Intent(context, CensorService::class.java).apply {
+                action = CensorService.ACTION_START
                 putExtra("RESULT_CODE", result.resultCode)
                 putExtra("RESULT_DATA", result.data)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
-            else context.startService(serviceIntent)
-            isShieldActive = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent)
+            } else {
+                context.startService(serviceIntent)
+            }
+            settingsManager.isShieldEnabled = true
         }
     }
 
-    val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    var audioPromptAttempted by remember { mutableStateOf(false) }
+    var notifPromptAttempted by remember { mutableStateOf(false) }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        permissionSnapshot = snapshotPermissions()
+        if (!granted) {
+            Toast.makeText(
+                context,
+                "Audio permission allows Pebble to mute spoken profanity.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        permissionSnapshot = snapshotPermissions()
+    }
+
+    fun openAppDetailsSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        )
+        context.startActivity(intent)
+    }
+
+    fun openOverlayPermissionSettings() {
+        if (permissionSnapshot.overlayGranted) return
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}")
+        )
+        context.startActivity(intent)
+    }
+
+    fun openAccessibilityPermissionSettings() {
+        if (permissionSnapshot.accessibilityGranted) return
+        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    fun requestAudioPermissionOnce() {
+        if (permissionSnapshot.audioGranted) return
+        val activity = context as? Activity
+        if (audioPromptAttempted && activity != null &&
+            !activity.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+        ) {
+            openAppDetailsSettings()
+        } else {
+            audioPromptAttempted = true
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun requestNotificationPermissionOnce() {
+        if (permissionSnapshot.notificationsGranted) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val activity = context as? Activity
+            if (notifPromptAttempted && activity != null &&
+                !activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+            ) {
+                openAppDetailsSettings()
+            } else {
+                notifPromptAttempted = true
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    fun grantNextMissingPermission() {
+        val current = snapshotPermissions()
+        permissionSnapshot = current
+        when {
+            !current.overlayGranted -> openOverlayPermissionSettings()
+            !current.accessibilityGranted -> openAccessibilityPermissionSettings()
+            !current.audioGranted -> requestAudioPermissionOnce()
+            !current.notificationsGranted -> requestNotificationPermissionOnce()
+            else -> showPermissionModal = false
+        }
+    }
+
+    fun launchMediaProjectionCapture() {
+        val perms = snapshotPermissions()
+        permissionSnapshot = perms
+        if (!perms.overlayGranted) {
+            showPermissionModal = true
+            return
+        }
         val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         mediaProjectionLauncher.launch(mpm.createScreenCaptureIntent())
     }
 
-    Scaffold(
-        bottomBar = {
-            PebbleBottomNavigation(activeTab = "SHIELD", onNavigate = onNavigate)
+    fun stopCaptureService() {
+        val stopIntent = Intent(context, CensorService::class.java).apply {
+            action = CensorService.ACTION_STOP
         }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 20.dp)
-        ) {
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Header
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("YOUR SAFE SPACE", fontSize = 11.sp, fontWeight = FontWeight.Black, color = PebbleMuted, letterSpacing = 1.sp)
-                    Text("Hey, Alex!", fontSize = 28.sp, fontWeight = FontWeight.Black, color = PebbleText)
-                }
-                Box(
-                    modifier = Modifier.size(42.dp).background(PebbleLilac, CircleShape).clickable { onNavigate("PARENT") },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("A", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF7C3AED))
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Master Protection Shield Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        if (!Settings.canDrawOverlays(context)) {
-                            context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
-                        } else {
-                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            } else {
-                                val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                                mediaProjectionLauncher.launch(mpm.createScreenCaptureIntent())
-                            }
-                        }
-                    },
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = PebbleMint)
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(modifier = Modifier.size(44.dp).background(PebbleForest, CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text("Protection Active", fontSize = 16.sp, fontWeight = FontWeight.Black, color = PebbleForest)
-                                Text("Shielding screen & audio", fontSize = 12.sp, color = PebbleMuted)
-                            }
-                        }
-                        Switch(
-                            checked = isShieldActive,
-                            onCheckedChange = { isShieldActive = it },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = PebbleForest)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = Color(0xFFC8E8DD))
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text("Guarded Apps: YouTube • TikTok • Chrome • Instagram", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PebbleForest)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // AI Engines Control Group
-            Text("ACTIVE AI ENGINES", fontSize = 11.sp, fontWeight = FontWeight.Black, color = PebbleMuted, letterSpacing = 0.5.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = PebbleCard)) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    PebbleCensorEngineRow("Zero-Lag Text Blur", "Exact word bounds frosted glass", Icons.Default.Lock, PebbleForest, isVisualOn) {
-                        isVisualOn = it; settingsManager.isVisualCensorOn = it
-                    }
-                    HorizontalDivider(color = PebbleBorder)
-                    PebbleCensorEngineRow("Audio Bleeper Interceptor", "Vosk speech AI mutes video profanity", Icons.Default.PlayArrow, Color(0xFF7C3AED), isAudioOn) {
-                        isAudioOn = it; settingsManager.isAudioBleeperOn = it
-                    }
-                    HorizontalDivider(color = PebbleBorder)
-                    PebbleCensorEngineRow("Targeted Image Blocker", "Anti-blink pixelation on sensitive photos", Icons.Default.Face, Color(0xFFB45309), isImageOn) {
-                        isImageOn = it; settingsManager.isImageCensorOn = it
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Today's Activity Peace of Mind
-            Text("TODAY'S PROTECTION", fontSize = 11.sp, fontWeight = FontWeight.Black, color = PebbleMuted, letterSpacing = 0.5.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PebbleQuickStat("14", "Words softened", Icons.Default.Lock, PebbleForest, Modifier.weight(1f))
-                PebbleQuickStat("3", "Audio bleeps", Icons.Default.PlayArrow, Color(0xFF7C3AED), Modifier.weight(1f))
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Preview Intercept Screen Trigger
-            Surface(
-                modifier = Modifier.fillMaxWidth().clickable { onNavigate("INTERCEPT") },
-                color = PebbleCard,
-                shape = RoundedCornerShape(18.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, PebbleBorder)
-            ) {
-                Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Lock, contentDescription = null, tint = PebbleForest, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Preview Friendly Intercept Screen →", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PebbleMuted)
-                }
-            }
-        }
+        context.startService(stopIntent)
     }
-}
 
-// ==========================================
-// 3. BLACKLIST & WORD MANAGER SCREEN
-// ==========================================
-@Composable
-fun PebbleBlacklistScreen(settingsManager: SettingsManager, onNavigate: (String) -> Unit) {
-    var badWords by remember { mutableStateOf(settingsManager.getBadWords().toList()) }
-    var newWordText by remember { mutableStateOf("") }
-
-    Scaffold(
-        bottomBar = {
-            PebbleBottomNavigation(activeTab = "BLACKLIST", onNavigate = onNavigate)
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(20.dp)
-        ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("FILTER CONTROLS", fontSize = 11.sp, fontWeight = FontWeight.Black, color = PebbleMuted, letterSpacing = 1.sp)
-                    Text("Blacklist Manager", fontSize = 28.sp, fontWeight = FontWeight.Black, color = PebbleText)
-                }
-                IconButton(onClick = { onNavigate("SHIELD") }) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = PebbleForest)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Text("Words in this blacklist are blurred in real-time across all browser pages, chats, and social feeds.", fontSize = 13.sp, color = PebbleMuted)
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Add Word Row
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = newWordText,
-                    onValueChange = { newWordText = it },
-                    placeholder = { Text("Add word to filter...", color = PebbleMuted) },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = PebbleForest, unfocusedBorderColor = PebbleBorder)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(
-                    onClick = {
-                        if (newWordText.isNotBlank()) {
-                            settingsManager.addBadWord(newWordText.trim().lowercase())
-                            badWords = settingsManager.getBadWords().toList()
-                            newWordText = ""
-                        }
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PebbleForest),
-                    modifier = Modifier.height(56.dp)
-                ) {
-                    Text("Add", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-            Text("ACTIVE FILTERED WORDS (${badWords.size})", fontSize = 11.sp, fontWeight = FontWeight.Black, color = PebbleMuted, letterSpacing = 0.5.sp)
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = PebbleCard)) {
-                Box(modifier = Modifier.padding(16.dp)) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(badWords) { word ->
-                            Surface(
-                                color = PebbleMint,
-                                shape = RoundedCornerShape(100),
-                                modifier = Modifier.clickable {
-                                    settingsManager.removeBadWord(word)
-                                    badWords = settingsManager.getBadWords().toList()
-                                }
-                            ) {
-                                Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(word, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PebbleForest)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(Icons.Default.Close, contentDescription = "Remove", tint = PebbleForest, modifier = Modifier.size(14.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ==========================================
-// 4. FRIENDLY INTERCEPT SCREEN (IN-ACTION BLOCKED)
-// ==========================================
-@Composable
-fun PebbleInterceptScreen(onBack: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+    fun runWithParentPinIfNeeded(
+        alwaysAskEvenIfUnlocked: Boolean = false,
+        subtitle: String? = null,
+        action: () -> Unit
     ) {
-        // Reassurance Badge
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = PebbleForest) }
-            Surface(color = PebbleMint, shape = RoundedCornerShape(100)) {
-                Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = PebbleForest, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Pebble has your back", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = PebbleForest)
-                }
-            }
-            Spacer(modifier = Modifier.width(48.dp))
+        if (!settingsManager.isPinConfigured()) {
+            action()
+            return
         }
+        if (isSessionUnlocked && !alwaysAskEvenIfUnlocked) {
+            action()
+            return
+        }
+        pendingPinAction = action
+        activePinSubtitle = subtitle
+        activePinDialogMode = PinDialogMode.VERIFY
+    }
 
-        // Mascot
-        Image(
-            painter = painterResource(id = R.drawable.pebble_mascot),
-            contentDescription = "Caring Pebble",
-            modifier = Modifier.size(140.dp)
-        )
+    fun navigateToTab(targetScreen: String) {
+        onClearExternalRequest()
+        if (targetScreen == "BLACKLIST" || targetScreen == "PARENT") {
+            runWithParentPinIfNeeded(subtitle = "Enter Parent PIN to access controls.") {
+                currentScreen = targetScreen
+            }
+        } else {
+            currentScreen = targetScreen
+        }
+    }
 
-        // Friendly Explanation
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Let's try a\nfriendlier place.", fontSize = 28.sp, fontWeight = FontWeight.Black, color = PebbleText, textAlign = TextAlign.Center, lineHeight = 34.sp)
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                "This page isn't for your age group. You haven't done anything wrong — we're here to help you explore safely.",
-                fontSize = 13.sp, color = PebbleMuted, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp)
+    if (externalIsLiveIntercept && currentScreen == "INTERCEPT") {
+        BackHandler {
+            onClearExternalRequest()
+            currentScreen = "SHIELD"
+            onGoDeviceHome()
+        }
+    } else if (hasCompletedOnboarding && currentScreen != "SHIELD") {
+        BackHandler {
+            currentScreen = "SHIELD"
+        }
+    }
+
+    val displayedScreen = if (!hasCompletedOnboarding) "ONBOARDING" else currentScreen
+
+    Crossfade(targetState = displayedScreen, label = "pebbleNav") { screen ->
+        when (screen) {
+            "ONBOARDING" -> PebbleOnboardingScreen(
+                initialName = uiSnapshot.profileName,
+                permissionSnapshot = permissionSnapshot,
+                onSaveName = { name -> settingsManager.profileName = name },
+                onApplyPreset = { pack -> settingsManager.addPresetPack(pack) },
+                onOpenPermissionSetup = { showPermissionModal = true },
+                onCompleteOnboarding = {
+                    settingsManager.hasCompletedOnboarding = true
+                    hasCompletedOnboarding = true
+                }
+            )
+
+            "SHIELD" -> PebbleShieldDashboard(
+                uiState = uiSnapshot,
+                permissions = permissionSnapshot,
+                isAccessibilityLive = isAccessibilityLive,
+                isScreenCaptureLive = isScreenCaptureLive,
+                audioModelStatus = audioModelStatus,
+                isSessionUnlocked = isSessionUnlocked,
+                onToggleMasterShield = { enable ->
+                    if (enable) {
+                        settingsManager.isShieldEnabled = true
+                        val perms = snapshotPermissions()
+                        permissionSnapshot = perms
+                        if (!perms.allOneTimePermissionsGranted) {
+                            showPermissionModal = true
+                        } else if ((uiSnapshot.isAudioBleeperOn || uiSnapshot.isImageCensorOn) && !isScreenCaptureLive) {
+                            launchMediaProjectionCapture()
+                        }
+                    } else {
+                        runWithParentPinIfNeeded(subtitle = "Enter Parent PIN to pause Pebble Shield.") {
+                            settingsManager.isShieldEnabled = false
+                            if (isScreenCaptureLive) {
+                                stopCaptureService()
+                            }
+                        }
+                    }
+                },
+                onToggleVisualCensor = { enable ->
+                    if (enable) {
+                        settingsManager.isVisualCensorOn = true
+                        if (!permissionSnapshot.accessibilityGranted || !permissionSnapshot.overlayGranted) {
+                            showPermissionModal = true
+                        }
+                    } else {
+                        runWithParentPinIfNeeded(subtitle = "Enter Parent PIN to turn off Text Blur.") {
+                            settingsManager.isVisualCensorOn = false
+                        }
+                    }
+                },
+                onToggleAudioBleeper = { enable ->
+                    if (enable) {
+                        settingsManager.isAudioBleeperOn = true
+                        if (!permissionSnapshot.audioGranted || !permissionSnapshot.overlayGranted) {
+                            showPermissionModal = true
+                        } else if (uiSnapshot.isShieldEnabled && !isScreenCaptureLive) {
+                            launchMediaProjectionCapture()
+                        }
+                    } else {
+                        runWithParentPinIfNeeded(subtitle = "Enter Parent PIN to turn off Audio Bleeper.") {
+                            settingsManager.isAudioBleeperOn = false
+                        }
+                    }
+                },
+                onToggleImageCensor = { enable ->
+                    if (enable) {
+                        settingsManager.isImageCensorOn = true
+                        if (!permissionSnapshot.overlayGranted) {
+                            showPermissionModal = true
+                        } else if (uiSnapshot.isShieldEnabled && !isScreenCaptureLive) {
+                            launchMediaProjectionCapture()
+                        }
+                    } else {
+                        runWithParentPinIfNeeded(subtitle = "Enter Parent PIN to turn off Image Blocker.") {
+                            settingsManager.isImageCensorOn = false
+                        }
+                    }
+                },
+                onToggleIntercept = { enable ->
+                    if (enable) {
+                        settingsManager.isInterceptOn = true
+                        if (!permissionSnapshot.accessibilityGranted) {
+                            showPermissionModal = true
+                        }
+                    } else {
+                        runWithParentPinIfNeeded(subtitle = "Enter Parent PIN to turn off Safe Browser Intercept.") {
+                            settingsManager.isInterceptOn = false
+                        }
+                    }
+                },
+                onOpenPermissionSetup = { showPermissionModal = true },
+                onRequestMediaCapture = { launchMediaProjectionCapture() },
+                onOpenSandbox = { showTestSandboxModal = true },
+                onNavigate = { target ->
+                    if (target == "INTERCEPT") {
+                        onClearExternalRequest()
+                        currentScreen = "INTERCEPT"
+                    } else {
+                        navigateToTab(target)
+                    }
+                }
+            )
+
+            "BLACKLIST" -> PebbleBlacklistScreen(
+                uiState = uiSnapshot,
+                isSessionUnlocked = isSessionUnlocked,
+                onAddWord = { rawEntry ->
+                    rawEntry.split(',')
+                        .map { it.trim().lowercase() }
+                        .filter { it.isNotEmpty() }
+                        .forEach { settingsManager.addBadWord(it) }
+                },
+                onRemoveWord = { word -> settingsManager.removeBadWord(word) },
+                onAddPresetPack = { pack ->
+                    val added = settingsManager.addPresetPack(pack)
+                    val msg = if (added > 0) "Added $added words from ${pack.title}" else "${pack.title} already included"
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                },
+                onSelectStyle = { style -> settingsManager.censorStyle = style },
+                onNavigate = { target -> navigateToTab(target) }
+            )
+
+            "INTERCEPT" -> PebbleInterceptScreen(
+                interceptTarget = externalInterceptTarget,
+                isLiveIntercept = externalIsLiveIntercept,
+                isPinConfigured = uiSnapshot.isPinConfigured,
+                onBackToSafety = {
+                    val wasLive = externalIsLiveIntercept
+                    onClearExternalRequest()
+                    currentScreen = "SHIELD"
+                    if (wasLive) {
+                        onGoDeviceHome()
+                    }
+                },
+                onAskGrownUp = {
+                    if (settingsManager.isPinConfigured()) {
+                        runWithParentPinIfNeeded(
+                            alwaysAskEvenIfUnlocked = true,
+                            subtitle = "Parent PIN grants 5 minutes of temporary access."
+                        ) {
+                            ProtectionState.grantTemporaryInterceptBypass()
+                            onClearExternalRequest()
+                            currentScreen = "SHIELD"
+                            Toast.makeText(context, "Temporary 5-minute bypass granted", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        ProtectionState.grantTemporaryInterceptBypass()
+                        onClearExternalRequest()
+                        currentScreen = "SHIELD"
+                    }
+                }
+            )
+
+            "PARENT" -> PebbleParentScreen(
+                uiState = uiSnapshot,
+                permissions = permissionSnapshot,
+                isAccessibilityLive = isAccessibilityLive,
+                isScreenCaptureLive = isScreenCaptureLive,
+                audioModelStatus = audioModelStatus,
+                isSessionUnlocked = isSessionUnlocked,
+                onSetOrChangePin = {
+                    activePinSubtitle = null
+                    activePinDialogMode = PinDialogMode.CREATE
+                },
+                onRemovePin = {
+                    settingsManager.pinCode = null
+                    isSessionUnlocked = true
+                    Toast.makeText(context, "Parent PIN removed", Toast.LENGTH_SHORT).show()
+                },
+                onLockSettingsNow = {
+                    isSessionUnlocked = false
+                    currentScreen = "SHIELD"
+                    Toast.makeText(context, "Parent controls locked", Toast.LENGTH_SHORT).show()
+                },
+                onUpdateProfileName = { newName ->
+                    settingsManager.profileName = newName
+                    Toast.makeText(context, "Saved profile name", Toast.LENGTH_SHORT).show()
+                },
+                onOpenPermissionSetup = { showPermissionModal = true },
+                onOpenBatterySettings = {
+                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                },
+                onNavigate = { target -> navigateToTab(target) }
             )
         }
-
-        // Action Buttons
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Button(
-                onClick = onBack,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PebbleForest),
-                shape = RoundedCornerShape(100)
-            ) {
-                Icon(Icons.Default.ArrowBack, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Back to safety", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedButton(
-                onClick = onBack,
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(100),
-                border = androidx.compose.foundation.BorderStroke(2.dp, PebbleForest)
-            ) {
-                Icon(Icons.Default.Lock, contentDescription = null, tint = PebbleForest)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Ask a grown-up", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PebbleForest)
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-        }
     }
-}
 
-// ==========================================
-// 5. PARENTAL LOCK & PIN SCREEN
-// ==========================================
-@Composable
-fun PebbleParentScreen(settingsManager: SettingsManager, onNavigate: (String) -> Unit) {
-    var pinCode by remember { mutableStateOf(settingsManager.pinCode) }
-    var newPinText by remember { mutableStateOf("") }
-
-    Scaffold(
-        bottomBar = {
-            PebbleBottomNavigation(activeTab = "PARENT", onNavigate = onNavigate)
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(20.dp)
-        ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("PARENTAL INSIGHTS", fontSize = 11.sp, fontWeight = FontWeight.Black, color = PebbleMuted, letterSpacing = 1.sp)
-                    Text("A safer space.", fontSize = 28.sp, fontWeight = FontWeight.Black, color = PebbleText)
-                }
-                IconButton(onClick = { onNavigate("SHIELD") }) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = PebbleForest)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // PIN Security Card
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = PebbleCard)) {
-                Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(modifier = Modifier.size(52.dp).background(PebbleMint, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = PebbleForest, modifier = Modifier.size(26.dp))
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        if (pinCode != null) "Settings Are Protected" else "Set 4-Digit Parent PIN",
-                        fontSize = 17.sp, fontWeight = FontWeight.Black, color = PebbleText
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        "Settings, blacklist changes, and service toggles are locked so children cannot disable protection.",
-                        fontSize = 12.sp, color = PebbleMuted, textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    OutlinedTextField(
-                        value = newPinText,
-                        onValueChange = { if (it.length <= 4) newPinText = it },
-                        placeholder = { Text("Enter 4-Digit PIN", color = PebbleMuted) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        visualTransformation = PasswordVisualTransformation(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = PebbleForest, unfocusedBorderColor = PebbleBorder)
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Button(
-                        onClick = {
-                            if (newPinText.length == 4) {
-                                settingsManager.pinCode = newPinText
-                                pinCode = newPinText
-                                newPinText = ""
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PebbleForest),
-                        shape = RoundedCornerShape(100)
-                    ) {
-                        Text("Save Master PIN", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ==========================================
-// REUSABLE COMPONENTS
-// ==========================================
-@Composable
-fun PebbleCensorEngineRow(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, iconTint: Color, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            Box(modifier = Modifier.size(36.dp).background(iconTint.copy(alpha = 0.12f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = PebbleText)
-                Text(subtitle, fontSize = 11.sp, color = PebbleMuted)
-            }
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = PebbleForest)
+    if (showTestSandboxModal) {
+        PebbleTestSandboxDialog(
+            badWords = uiSnapshot.badWords,
+            censorStyle = uiSnapshot.censorStyle,
+            onDismiss = { showTestSandboxModal = false }
         )
     }
-}
 
-@Composable
-fun PebbleQuickStat(value: String, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, modifier: Modifier) {
-    Surface(modifier = modifier, color = PebbleCard, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, PebbleBorder)) {
-        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.size(38.dp).background(tint.copy(alpha = 0.12f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(value, fontSize = 18.sp, fontWeight = FontWeight.Black, color = PebbleText)
-                Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PebbleMuted)
-            }
-        }
+    if (showPermissionModal) {
+        PebblePermissionSetupModal(
+            snapshot = permissionSnapshot,
+            onGrantNext = { grantNextMissingPermission() },
+            onOpenNotifications = { requestNotificationPermissionOnce() },
+            onOpenOverlay = { openOverlayPermissionSettings() },
+            onOpenAccessibility = { openAccessibilityPermissionSettings() },
+            onOpenAudio = { requestAudioPermissionOnce() },
+            onDismiss = { showPermissionModal = false }
+        )
     }
-}
 
-@Composable
-fun PebbleBottomNavigation(activeTab: String, onNavigate: (String) -> Unit) {
-    Surface(color = Color.White, shadowElevation = 8.dp) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PebbleBottomNavItem("Shield", Icons.Default.Lock, activeTab == "SHIELD") { onNavigate("SHIELD") }
-            PebbleBottomNavItem("Blacklist", Icons.Default.Settings, activeTab == "BLACKLIST") { onNavigate("BLACKLIST") }
-            PebbleBottomNavItem("Parents", Icons.Default.Lock, activeTab == "PARENT") { onNavigate("PARENT") }
-        }
-    }
-}
-
-@Composable
-fun PebbleBottomNavItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, active: Boolean, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier.clickable { onClick() },
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(icon, contentDescription = label, tint = if (active) PebbleForest else Color(0xFF8CA49D), modifier = Modifier.size(24.dp))
-        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (active) PebbleForest else Color(0xFF8CA49D))
+    activePinDialogMode?.let { mode ->
+        PebblePinKeypadDialog(
+            mode = mode,
+            subtitleOverride = activePinSubtitle,
+            onValidatePin = { candidate -> settingsManager.verifyPin(candidate) },
+            onPinConfirmed = { confirmedPin ->
+                if (mode == PinDialogMode.CREATE) {
+                    settingsManager.pinCode = confirmedPin
+                    isSessionUnlocked = true
+                    Toast.makeText(context, "4-digit Master PIN saved", Toast.LENGTH_SHORT).show()
+                } else {
+                    isSessionUnlocked = true
+                    val action = pendingPinAction
+                    pendingPinAction = null
+                    action?.invoke()
+                }
+                activePinDialogMode = null
+                activePinSubtitle = null
+            },
+            onDismiss = {
+                pendingPinAction = null
+                activePinDialogMode = null
+                activePinSubtitle = null
+            }
+        )
     }
 }

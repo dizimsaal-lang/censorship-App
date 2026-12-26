@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">Censorship</string>
-    <string name="accessibility_description">This service is required by CensorApp to read text on your screen in real-time and block offensive words before you see them.</string>
+    <string name="app_name">Pebble</string>
+    <string name="accessibility_description">Pebble reads on-screen text locally to blur blacklisted words and gently redirect away from unsafe content in real time. Zero data leaves your device.</string>
 </resources>

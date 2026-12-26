@@ -2,12 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Permissions required for Screen Censoring -->
+    <!-- Permissions required for Pebble Real-Time Screen & Audio Protection -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
@@ -23,6 +24,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.Censorship"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -32,16 +34,18 @@
             </intent-filter>
         </activity>
 
-        <!-- Background Service for capturing screen and drawing boxes -->
+        <!-- Background Service for capturing screen & internal audio -->
         <service
             android:name=".CensorService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- Zero-lag Accessibility Text & Intercept Service -->
         <service
             android:name=".CensorAccessibilityService"
             android:exported="false"
-            android:label="CensorAI Engine"
+            android:label="Pebble Protection Engine"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
